@@ -18,6 +18,8 @@ QEMU_MACHINE=virt
 QEMU_CPU=cortex-a72
 QEMU_MEMORY=2G
 
+JOBS=$(($(nproc) * 2))
+
 SKIP_BUILD=${SKIP_BUILD:-0}
 
 export PATH="${CROSS_COMPILER_PATH}:$PATH"
@@ -75,16 +77,40 @@ build_kernel() {
     make ARCH=$ARCH CROSS_COMPILE=$CROSS_COMPILE mrproper
     make ARCH=$ARCH CROSS_COMPILE=$CROSS_COMPILE defconfig
 
+    # --- Minimal headless + NFS ---
     ./scripts/config \
+        --enable CONFIG_NET \
+        --enable CONFIG_INET \
         --enable CONFIG_NFS_FS \
         --enable CONFIG_ROOT_NFS \
         --enable CONFIG_IP_PNP \
         --enable CONFIG_IP_PNP_DHCP \
+        --enable CONFIG_VIRTIO \
         --enable CONFIG_VIRTIO_NET \
-        --enable CONFIG_VIRTIO_CONSOLE
+        --enable CONFIG_VIRTIO_CONSOLE \
+        --enable CONFIG_SERIAL_AMBA_PL011 \
+        --enable CONFIG_SERIAL_AMBA_PL011_CONSOLE
+
+    # --- Disable graphics / DRM / GPU ---
+    ./scripts/config \
+        --disable CONFIG_DRM \
+        --disable CONFIG_DRM_KMS_HELPER \
+        --disable CONFIG_DRM_VIRTIO_GPU \
+        --disable CONFIG_DRM_MSM \
+        --disable CONFIG_DRM_AMDGPU \
+        --disable CONFIG_DRM_NOUVEAU \
+        --disable CONFIG_FB \
+        --disable CONFIG_FRAMEBUFFER_CONSOLE \
+        --disable CONFIG_LOGO \
+        --disable CONFIG_VGA_CONSOLE \
+        --disable CONFIG_SOUND \
+        --disable CONFIG_SND \
+        --disable CONFIG_USB_VIDEO_CLASS \
+        --disable CONFIG_MEDIA_SUPPORT
 
     make ARCH=$ARCH CROSS_COMPILE=$CROSS_COMPILE olddefconfig
-    make -j$(nproc) ARCH=$ARCH CROSS_COMPILE=$CROSS_COMPILE
+
+    make -j$JOBS ARCH=$ARCH CROSS_COMPILE=$CROSS_COMPILE
 
     VMLINUX="$WORKDIR/linux-${KERNEL_VERSION}/arch/arm64/boot/Image"
     [ -f "$VMLINUX" ] || die "Kernel Image not found"
@@ -104,7 +130,7 @@ build_busybox() {
     sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
     sed -i 's/CONFIG_TC=y/# CONFIG_TC is not set/' .config
 
-    make -j$(nproc) ARCH=$ARCH CROSS_COMPILE=$CROSS_COMPILE
+    make -j$JOBS ARCH=$ARCH CROSS_COMPILE=$CROSS_COMPILE
     make ARCH=$ARCH CROSS_COMPILE=$CROSS_COMPILE CONFIG_PREFIX=$ROOTFS install
 }
 
